@@ -1,4 +1,5 @@
 {
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/grammar.schema.json",
   "name": "svelte",
   "inherits": "html",
   "rules": {
@@ -48,6 +49,10 @@
             {
               "type": "SYMBOL",
               "name": "doctype"
+            },
+            {
+              "type": "SYMBOL",
+              "name": "comment"
             },
             {
               "type": "SYMBOL",
@@ -302,6 +307,35 @@
         }
       ]
     },
+    "rcdata_start_tag": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "<"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_rcdata_start_tag_name"
+          },
+          "named": true,
+          "value": "tag_name"
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SYMBOL",
+            "name": "attribute"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ">"
+        }
+      ]
+    },
     "self_closing_tag": {
       "type": "SEQ",
       "members": [
@@ -442,11 +476,11 @@
     },
     "attribute_value": {
       "type": "PATTERN",
-      "value": "[^<>{}\"'=\\s]+"
+      "value": "[^<>{}\"'=\\s][^>{}\\s]*"
     },
     "entity": {
       "type": "PATTERN",
-      "value": "&(#([xX][0-9a-fA-F]{1,6}|[0-9]{1,5})|[A-Za-z]{1,30});?"
+      "value": "&(#([xX][0-9a-fA-F]{1,6}|[0-9]{1,7})|[A-Za-z][A-Za-z0-9]{0,31});?"
     },
     "quoted_attribute_value": {
       "type": "CHOICE",
@@ -513,9 +547,89 @@
         }
       ]
     },
+    "_single_quoted_value": {
+      "type": "REPEAT1",
+      "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "IMMEDIATE_TOKEN",
+            "content": {
+              "type": "PATTERN",
+              "value": "[^'&]+"
+            }
+          },
+          {
+            "type": "IMMEDIATE_TOKEN",
+            "content": {
+              "type": "STRING",
+              "value": "&"
+            }
+          },
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "IMMEDIATE_TOKEN",
+              "content": {
+                "type": "PATTERN",
+                "value": "&(#([xX][0-9a-fA-F]{1,6}|[0-9]{1,7});?|[A-Za-z][A-Za-z0-9]{0,31};)"
+              }
+            },
+            "named": true,
+            "value": "entity"
+          }
+        ]
+      }
+    },
+    "_double_quoted_value": {
+      "type": "REPEAT1",
+      "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "IMMEDIATE_TOKEN",
+            "content": {
+              "type": "PATTERN",
+              "value": "[^\"&]+"
+            }
+          },
+          {
+            "type": "IMMEDIATE_TOKEN",
+            "content": {
+              "type": "STRING",
+              "value": "&"
+            }
+          },
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "IMMEDIATE_TOKEN",
+              "content": {
+                "type": "PATTERN",
+                "value": "&(#([xX][0-9a-fA-F]{1,6}|[0-9]{1,7});?|[A-Za-z][A-Za-z0-9]{0,31};)"
+              }
+            },
+            "named": true,
+            "value": "entity"
+          }
+        ]
+      }
+    },
     "text": {
-      "type": "PATTERN",
-      "value": "[^<>{}&\\s]([^<>{}&]*[^<>{}&\\s])?"
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "TOKEN",
+          "content": {
+            "type": "PATTERN",
+            "value": "\\s*([^<{}&\\s]|&([^A-Za-z#<{}&]|#[^0-9xX<{}&]))([^<{}&]|&([^A-Za-z#<{}&]|#[^0-9xX<{}&]))*"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "&"
+        }
+      ]
     },
     "_single_quoted_attribute_value": {
       "type": "REPEAT1",
@@ -652,8 +766,16 @@
             "type": "IMMEDIATE_TOKEN",
             "content": {
               "type": "STRING",
-              "value": "else if"
+              "value": "else"
             }
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "tag",
+          "content": {
+            "type": "STRING",
+            "value": "if"
           }
         }
       ]
@@ -1756,10 +1878,6 @@
   },
   "extras": [
     {
-      "type": "SYMBOL",
-      "name": "comment"
-    },
-    {
       "type": "PATTERN",
       "value": "\\s+"
     }
@@ -1818,6 +1936,14 @@
     },
     {
       "type": "SYMBOL",
+      "name": "_rcdata_start_tag_name"
+    },
+    {
+      "type": "SYMBOL",
+      "name": "_rcdata_text"
+    },
+    {
+      "type": "SYMBOL",
       "name": "svelte_raw_text"
     },
     {
@@ -1848,5 +1974,6 @@
   "inline": [],
   "supertypes": [
     "_node"
-  ]
+  ],
+  "reserved": {}
 }

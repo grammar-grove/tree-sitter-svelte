@@ -1,0 +1,30 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "svelte",
+      "camelcase": "Svelte",
+      "scope": "source.svelte",
+      "path": ".",
+      "file-types": ["svelte"],
+      "external-files": ["src/html/scanner.c", "src/html/tag.h"],
+      "highlights": "queries/highlights.scm",
+      "injections": "queries/injections.scm",
+      "injection-regex": "^svelte$"
+    }
+  ],
+  "metadata": {
+    "version": "2.0.0",
+    "license": "MIT",
+    "description": "Svelte grammar for tree-sitter",
+    "authors": [
+      {
+        "name": "Amaan Qureshi",
+        "email": "amaanq12@gmail.com"
+      }
+    ],
+    "links": {
+      "repository": "https://github.com/grammar-grove/tree-sitter-svelte"
+    }
+  }
+}

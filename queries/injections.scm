@@ -1,36 +1,33 @@
-; inherits: html_tags
-
-((style_element
-  (start_tag
-    (attribute
-      (attribute_name) @_attr
-      (quoted_attribute_value
-        (attribute_value) @_lang)))
+; Later patterns win, so the defaults come first.
+((script_element
   (raw_text) @injection.content)
-  (#eq? @_attr "lang")
-  (#any-of? @_lang "scss" "postcss" "less" "stylus")
-  (#set! injection.language "scss"))
-
-((raw_text) @injection.content
   (#set! injection.language "javascript"))
 
 ((script_element
   (start_tag
     (attribute
-      (attribute_name) @_attr
+      (attribute_name) @_name
       (quoted_attribute_value
-        (attribute_value) @_lang)))
+        (attribute_value) @_value)))
   (raw_text) @injection.content)
-  (#eq? @_attr "lang")
-  (#any-of? @_lang "ts" "typescript")
+  (#eq? @_name "lang")
+  (#any-of? @_value "ts" "typescript")
   (#set! injection.language "typescript"))
 
-((element
+((style_element
+  (raw_text) @injection.content)
+  (#set! injection.language "css"))
+
+((style_element
   (start_tag
     (attribute
-      (attribute_name) @_attr
+      (attribute_name) @_name
       (quoted_attribute_value
-        (attribute_value) @injection.language)))
-  (text) @injection.content)
-  (#eq? @_attr "lang")
-  (#eq? @injection.language "pug"))
+        (attribute_value) @_value)))
+  (raw_text) @injection.content)
+  (#eq? @_name "lang")
+  (#any-of? @_value "scss" "sass" "less" "postcss" "stylus")
+  (#set! injection.language "scss"))
+
+((svelte_raw_text) @injection.content
+  (#set! injection.language "javascript"))

@@ -8,6 +8,10 @@
         "named": true
       },
       {
+        "type": "comment",
+        "named": true
+      },
+      {
         "type": "const_tag",
         "named": true
       },
@@ -287,7 +291,7 @@
     "named": true,
     "fields": {
       "tag": {
-        "multiple": false,
+        "multiple": true,
         "required": true,
         "types": [
           {
@@ -299,7 +303,7 @@
             "named": false
           },
           {
-            "type": "else if",
+            "type": "if",
             "named": false
           },
           {
@@ -394,6 +398,7 @@
   {
     "type": "document",
     "named": true,
+    "root": true,
     "fields": {},
     "children": {
       "multiple": true,
@@ -995,6 +1000,11 @@
     }
   },
   {
+    "type": "text",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "then_block",
     "named": true,
     "fields": {},
@@ -1038,6 +1048,10 @@
   },
   {
     "type": "#",
+    "named": false
+  },
+  {
+    "type": "&",
     "named": false
   },
   {
@@ -1129,10 +1143,6 @@
     "named": false
   },
   {
-    "type": "else if",
-    "named": false
-  },
-  {
     "type": "entity",
     "named": true
   },
@@ -1174,10 +1184,6 @@
   },
   {
     "type": "tag_name",
-    "named": true
-  },
-  {
-    "type": "text",
     "named": true
   },
   {

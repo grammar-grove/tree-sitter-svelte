@@ -1,0 +1,91 @@
+================================================================================
+Else if with more than one space
+================================================================================
+
+{#if a}a{:else   if b}b{/if}
+
+--------------------------------------------------------------------------------
+
+(document
+  (if_statement
+    (if_start
+      (block_start_tag)
+      (svelte_raw_text))
+    (text)
+    (else_if_block
+      (else_if_start
+        (block_tag)
+        (svelte_raw_text))
+      (text))
+    (if_end
+      (block_end_tag))))
+
+================================================================================
+Components named like void elements keep their children
+================================================================================
+
+<Input>{label}</Input>
+<br>{x}
+<img> after
+
+--------------------------------------------------------------------------------
+
+(document
+  (element
+    (start_tag
+      (tag_name))
+    (expression
+      (svelte_raw_text))
+    (end_tag
+      (tag_name)))
+  (element
+    (start_tag
+      (tag_name)))
+  (expression
+    (svelte_raw_text))
+  (element
+    (start_tag
+      (tag_name)))
+  (text))
+
+================================================================================
+Bare ampersands, greater-than signs and title expressions
+================================================================================
+
+<title>{title} & co</title>
+<p>a > b & c</p>
+
+--------------------------------------------------------------------------------
+
+(document
+  (element
+    (start_tag
+      (tag_name))
+    (expression
+      (svelte_raw_text))
+    (text)
+    (end_tag
+      (tag_name)))
+  (element
+    (start_tag
+      (tag_name))
+    (text)
+    (end_tag
+      (tag_name))))
+
+================================================================================
+Nested template literals
+================================================================================
+
+<p>{`a ${b({c: `d ${"}"} e`})} f`}</p>
+
+--------------------------------------------------------------------------------
+
+(document
+  (element
+    (start_tag
+      (tag_name))
+    (expression
+      (svelte_raw_text))
+    (end_tag
+      (tag_name))))
