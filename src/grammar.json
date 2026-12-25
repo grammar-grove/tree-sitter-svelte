@@ -48,6 +48,10 @@
           "members": [
             {
               "type": "SYMBOL",
+              "name": "_space"
+            },
+            {
+              "type": "SYMBOL",
               "name": "doctype"
             },
             {
@@ -637,24 +641,71 @@
       }
     },
     "text": {
-      "type": "CHOICE",
-      "members": [
-        {
-          "type": "TOKEN",
-          "content": {
-            "type": "PATTERN",
-            "value": "\\s*([^<{&\\s]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))([^<{&]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))*"
+      "type": "PREC_RIGHT",
+      "value": 1,
+      "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_space"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              },
+              {
+                "type": "TOKEN",
+                "content": {
+                  "type": "PATTERN",
+                  "value": "([^<{&\\s]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))([^<{&]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))*"
+                }
+              }
+            ]
+          },
+          {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "_space"
+                  },
+                  {
+                    "type": "BLANK"
+                  }
+                ]
+              },
+              {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": "&"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "<?"
+                  }
+                ]
+              }
+            ]
           }
-        },
-        {
-          "type": "STRING",
-          "value": "&"
-        },
-        {
-          "type": "STRING",
-          "value": "<?"
-        }
-      ]
+        ]
+      }
+    },
+    "_space": {
+      "type": "PATTERN",
+      "value": "[\\s]+"
     },
     "_attribute": {
       "type": "CHOICE",

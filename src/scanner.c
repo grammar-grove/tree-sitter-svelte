@@ -354,7 +354,9 @@ static bool scan_svelte(Scanner *scanner, TSLexer *lexer, const bool *valid_symb
             }
             advance(lexer);
             lexer->mark_end(lexer);
-            pop_tag(scanner);
+            if (scanner->tags.size > 0) {
+                pop_tag(scanner);
+            }
             lexer->result_symbol = SELF_CLOSING_TAG_DELIMITER;
             return true;
         }

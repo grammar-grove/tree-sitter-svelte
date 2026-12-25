@@ -238,8 +238,18 @@ module.exports = grammar(HTML, {
     // Text keeps the whitespace around it, as in HTML; an `&` that cannot start a character reference is text. So is
     // a `}` outside an expression.
     // A `<?` that opens no processing instruction is text too: as an error, each one costs more than the last.
-    text: (_) =>
-      choice(token(/\s*([^<{&\s]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))([^<{&]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))*/), "&", "<?"),
+    // The leading whitespace is a token of its own, as in HTML, so that a `<` after whitespace starts there.
+    text: ($) =>
+      prec.right(
+        1,
+        choice(
+          seq(
+            optional($._space),
+            token(/([^<{&\s]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))([^<{&]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))*/),
+          ),
+          seq(optional($._space), choice("&", "<?")),
+        ),
+      ),
   },
 });
 
