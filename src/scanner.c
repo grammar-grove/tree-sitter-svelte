@@ -184,14 +184,18 @@ static void scan_javascript_template_string(TSLexer *lexer) {
     array_delete(&braces);
 }
 
-// The names of the blocks that `{/name}` closes; any other `{/` opens a regular expression.
+// Whether `/`, already read, is followed by the rest of a `{/name}` block end; any other `{/` opens a regular
+// expression.
 static bool is_block_end(TSLexer *lexer, Code *code) {
     static const char *const BLOCKS[] = {"await", "each", "if", "key", "snippet"};
     while (is_identifier_char(lexer->lookahead)) {
         code_read(code, lexer->lookahead);
         advance(lexer);
     }
-    if (lexer->lookahead != '}' && !iswspace(lexer->lookahead)) {
+    while (iswspace(lexer->lookahead)) {
+        advance(lexer);
+    }
+    if (lexer->lookahead != '}') {
         return false;
     }
     for (unsigned i = 0; i < sizeof(BLOCKS) / sizeof(*BLOCKS); i++) {
@@ -206,7 +210,7 @@ static bool is_block_end(TSLexer *lexer, Code *code) {
 // `{#each}`. Braces, brackets, strings, comments and regular expressions are read so that none inside them ends it.
 // Text left open runs to the end of the file and the closer is reported missing: failing would rescan the rest of the
 // file from every `{`.
-static bool scan_javascript(TSLexer *lexer, const bool *valid_symbols, TSSymbol symbol) {
+static bool scan_javascript(TSLexer *lexer, TSSymbol symbol) {
     Code code = {0};
     bool advanced_once = false;
     uint32_t braces = 0;
@@ -225,11 +229,12 @@ static bool scan_javascript(TSLexer *lexer, const bool *valid_symbols, TSSymbol 
         advanced_once = true;
         if (lexer->lookahead == '*' || lexer->lookahead == '/') {
             scan_javascript_slash(lexer, &code);
-        } else if (!is_block_end(lexer, &code)) {
+        } else if (is_block_end(lexer, &code)) {
+            // With no such block open this is an error, not an expression.
+            return false;
+        } else {
             scan_javascript_regex(lexer);
             code_read(&code, ')');
-        } else if (valid_symbols[SLASH]) {
-            return false;
         }
     }
 
@@ -304,19 +309,80 @@ static bool scan_javascript(TSLexer *lexer, const bool *valid_symbols, TSSymbol 
     return advanced_once;
 }
 
+// The elements whose end tag HTML lets a page leave out.
+static bool end_tag_is_optional(const Tag *tag) {
+    switch (tag->type) {
+        case BODY:
+        case COLGROUP:
+        case DD:
+        case DT:
+        case HEAD:
+        case HTML:
+        case LI:
+        case OPTGROUP:
+        case OPTION:
+        case P:
+        case RB:
+        case RP:
+        case RT:
+        case TBODY:
+        case TD:
+        case TFOOT:
+        case TH:
+        case THEAD:
+        case TR:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Whether `{`, the lookahead, goes on with or closes a block: `{:else}`, `{/if}`.
+static bool scan_block_delimiter(TSLexer *lexer) {
+    advance(lexer);
+    while (iswspace(lexer->lookahead)) {
+        advance(lexer);
+    }
+    if (lexer->lookahead == ':') {
+        return true;
+    }
+    if (lexer->lookahead != '/') {
+        return false;
+    }
+    advance(lexer);
+    Code code = {0};
+    return is_block_end(lexer, &code);
+}
+
 static bool scan_svelte(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     // In error recovery every token is valid. An expression tried at each position would read to the end of the file.
     bool is_error_recovery = valid_symbols[START_TAG_NAME] && valid_symbols[RAW_TEXT];
     bool in_raw_text = valid_symbols[RAW_TEXT] && !valid_symbols[START_TAG_NAME] && !valid_symbols[END_TAG_NAME];
     if (!is_error_recovery && !in_raw_text) {
         if (valid_symbols[SVELTE_RAW_TEXT_SNIPPET_ARGUMENTS]) {
-            return scan_javascript(lexer, valid_symbols, SVELTE_RAW_TEXT_SNIPPET_ARGUMENTS);
+            return scan_javascript(lexer, SVELTE_RAW_TEXT_SNIPPET_ARGUMENTS);
         }
         if (valid_symbols[SVELTE_RAW_TEXT_EACH]) {
-            return scan_javascript(lexer, valid_symbols, SVELTE_RAW_TEXT_EACH);
+            return scan_javascript(lexer, SVELTE_RAW_TEXT_EACH);
         }
         if (valid_symbols[SVELTE_RAW_TEXT]) {
-            return scan_javascript(lexer, valid_symbols, SVELTE_RAW_TEXT);
+            return scan_javascript(lexer, SVELTE_RAW_TEXT);
+        }
+    }
+    // An element opened inside a block ends with it, where HTML lets its end tag be left out.
+    if (!is_error_recovery && !in_raw_text && valid_symbols[IMPLICIT_END_TAG] && scanner->tags.size > 0 &&
+        end_tag_is_optional(array_back(&scanner->tags))) {
+        while (iswspace(lexer->lookahead)) {
+            skip(lexer);
+        }
+        if (lexer->lookahead == '{') {
+            lexer->mark_end(lexer);
+            if (!scan_block_delimiter(lexer)) {
+                return false;
+            }
+            pop_tag(scanner);
+            lexer->result_symbol = IMPLICIT_END_TAG;
+            return true;
         }
     }
     return scan(scanner, lexer, valid_symbols);

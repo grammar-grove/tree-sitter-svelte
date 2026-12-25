@@ -181,11 +181,67 @@ CDATA and processing instructions
 
 ==================================
 A block end with no block open
+:error
 ==================================
 {/if}
 <p>a</p>
 ---
 
+==================================
+Regular expressions that start like a block end
+==================================
+{/if /.test(x)}
+---
+
 (document
-  (expression (svelte_raw_text))
-  (element (start_tag (tag_name)) (text) (end_tag (tag_name))))
+  (expression (svelte_raw_text)))
+
+==================================
+Optional end tags left out in front of a block delimiter
+==================================
+<ul>
+{#if x}
+  <li>a
+{:else}
+  <li>b
+{ /if}
+</ul>
+---
+
+(document
+  (element
+    (start_tag (tag_name))
+    (if_statement
+      (if_start (block_start_tag) (svelte_raw_text))
+      (element (start_tag (tag_name)) (text))
+      (else_block
+        (else_start (block_tag))
+        (element (start_tag (tag_name)) (text)))
+      (if_end (block_end_tag)))
+    (end_tag (tag_name))))
+
+==================================
+Strings and comments in snippet generics
+==================================
+{#snippet a<T extends "<" | ">" /* > */, U = `>`>(x: T)}{/snippet}
+{#snippet b<T // <
+  extends { c: 'd>' }>()}{/snippet}
+---
+
+(document
+  (snippet_statement
+    (snippet_start (block_start_tag) (snippet_name) (snippet_type_parameters) (svelte_raw_text))
+    (snippet_end (block_end_tag)))
+  (snippet_statement
+    (snippet_start (block_start_tag) (snippet_name) (snippet_type_parameters))
+    (snippet_end (block_end_tag))))
+
+==================================
+A processing instruction left open is text
+==================================
+<p><? a
+<?</p>
+---
+
+(document
+  (element (start_tag (tag_name)) (text) (text) (text) (end_tag (tag_name))))

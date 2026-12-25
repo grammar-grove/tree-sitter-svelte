@@ -188,8 +188,12 @@ module.exports = grammar(HTML, {
         "}",
       ),
 
-    // TypeScript generics, as in `{#snippet row<T extends () => void>(item: T)}`.
-    _type_parameters: ($) => seq("<", repeat(choice(/[^<>=]+/, "=>", "=", $._type_parameters)), ">"),
+    // TypeScript generics, as in `{#snippet row<T extends () => void>(item: T)}`. A `<` or `>` inside a string or a
+    // comment does not nest.
+    _type_parameters: ($) =>
+      seq("<", repeat(choice(/[^<>="'`/]+/, "/", "=>", "=", $._type_string, $._tag_comment, $._type_parameters)), ">"),
+
+    _type_string: (_) => token(choice(/'([^'\\\n]|\\.)*'/, /"([^"\\\n]|\\.)*"/, /`([^`\\]|\\[\s\S])*`/)),
 
     _snippet_end_tag: (_) => tag("/", "snippet"),
     snippet_end: ($) => seq("{", alias($._snippet_end_tag, $.block_end_tag), "}"),
@@ -220,8 +224,9 @@ module.exports = grammar(HTML, {
 
     // Text keeps the whitespace around it, as in HTML; an `&` that cannot start a character reference is text. So is
     // a `}` outside an expression.
+    // A `<?` that opens no processing instruction is text too: as an error, each one costs more than the last.
     text: (_) =>
-      choice(token(/\s*([^<{&\s]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))([^<{&]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))*/), "&"),
+      choice(token(/\s*([^<{&\s]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))([^<{&]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))*/), "&", "<?"),
   },
 });
 

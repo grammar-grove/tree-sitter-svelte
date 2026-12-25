@@ -653,6 +653,10 @@
         {
           "type": "STRING",
           "value": "&"
+        },
+        {
+          "type": "STRING",
+          "value": "<?"
         }
       ]
     },
@@ -1685,7 +1689,11 @@
             "members": [
               {
                 "type": "PATTERN",
-                "value": "[^<>=]+"
+                "value": "[^<>=\"'`/]+"
+              },
+              {
+                "type": "STRING",
+                "value": "/"
               },
               {
                 "type": "STRING",
@@ -1694,6 +1702,14 @@
               {
                 "type": "STRING",
                 "value": "="
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_type_string"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "_tag_comment"
               },
               {
                 "type": "SYMBOL",
@@ -1707,6 +1723,26 @@
           "value": ">"
         }
       ]
+    },
+    "_type_string": {
+      "type": "TOKEN",
+      "content": {
+        "type": "CHOICE",
+        "members": [
+          {
+            "type": "PATTERN",
+            "value": "'([^'\\\\\\n]|\\\\.)*'"
+          },
+          {
+            "type": "PATTERN",
+            "value": "\"([^\"\\\\\\n]|\\\\.)*\""
+          },
+          {
+            "type": "PATTERN",
+            "value": "`([^`\\\\]|\\\\[\\s\\S])*`"
+          }
+        ]
+      }
     },
     "_snippet_end_tag": {
       "type": "SEQ",
