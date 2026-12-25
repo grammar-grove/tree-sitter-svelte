@@ -89,3 +89,103 @@ Nested template literals
       (svelte_raw_text))
     (end_tag
       (tag_name))))
+
+==================================
+Each blocks with "as" inside a name, or none
+==================================
+{#each ideas as idea}{/each}
+{#each (list as Item[]) as item}{/each}
+{#each Array(5), i}{/each}
+---
+
+(document
+  (each_statement
+    (each_start (block_start_tag) (svelte_raw_text) (svelte_raw_text))
+    (each_end (block_end_tag)))
+  (each_statement
+    (each_start (block_start_tag) (svelte_raw_text) (svelte_raw_text))
+    (each_end (block_end_tag)))
+  (each_statement
+    (each_start (block_start_tag) (svelte_raw_text))
+    (each_end (block_end_tag))))
+
+==================================
+Regular expressions holding quotes, braces and slashes
+==================================
+{a.replace(/"/g, '')}
+{b.split(/[}]/)}
+<a href={u.replace(/^https?:\/\//, "")}>x</a>
+{/\d}/.test(c) ? d / 2 : e++ / 2}
+---
+
+(document
+  (expression (svelte_raw_text))
+  (expression (svelte_raw_text))
+  (element
+    (start_tag (tag_name) (attribute (attribute_name) (expression (svelte_raw_text))))
+    (text)
+    (end_tag (tag_name)))
+  (expression (svelte_raw_text)))
+
+==================================
+Comments inside tags and braces in text
+==================================
+<div // a > b
+  /* c="d" */ e="f">g } h</div>
+{/* i */ j}
+---
+
+(document
+  (element
+    (start_tag (tag_name) (comment) (comment) (attribute (attribute_name) (quoted_attribute_value (attribute_value))))
+    (text)
+    (end_tag (tag_name)))
+  (expression (svelte_raw_text)))
+
+==================================
+Generic snippets and self-closing script and style
+==================================
+<script lang="ts" />
+<style />
+{#snippet row<T extends Map<string, () => void>>(item: T)}{/snippet}
+---
+
+(document
+  (element (self_closing_tag (tag_name) (attribute (attribute_name) (quoted_attribute_value (attribute_value)))))
+  (element (self_closing_tag (tag_name)))
+  (snippet_statement
+    (snippet_start (block_start_tag) (snippet_name) (snippet_type_parameters) (svelte_raw_text))
+    (snippet_end (block_end_tag))))
+
+==================================
+Expression left open
+==================================
+<p>a</p>
+{b
+---
+
+(document
+  (element (start_tag (tag_name)) (text) (end_tag (tag_name)))
+  (expression (svelte_raw_text) (MISSING "}")))
+
+==================================
+CDATA and processing instructions
+==================================
+<?xml version="1.0"?>
+<svg><![CDATA[ {{ a }} ]]></svg>
+---
+
+(document
+  (processing_instruction)
+  (element (start_tag (tag_name)) (cdata) (end_tag (tag_name))))
+
+==================================
+A block end with no block open
+==================================
+{/if}
+<p>a</p>
+---
+
+(document
+  (expression (svelte_raw_text))
+  (element (start_tag (tag_name)) (text) (end_tag (tag_name))))

@@ -8,6 +8,10 @@
         "named": true
       },
       {
+        "type": "cdata",
+        "named": true
+      },
+      {
         "type": "comment",
         "named": true
       },
@@ -53,6 +57,10 @@
       },
       {
         "type": "key_statement",
+        "named": true
+      },
+      {
+        "type": "processing_instruction",
         "named": true
       },
       {
@@ -890,6 +898,10 @@
           "named": true
         },
         {
+          "type": "comment",
+          "named": true
+        },
+        {
           "type": "tag_name",
           "named": true
         }
@@ -928,6 +940,10 @@
           "named": true
         },
         {
+          "type": "snippet_type_parameters",
+          "named": true
+        },
+        {
           "type": "svelte_raw_text",
           "named": true
         }
@@ -958,6 +974,11 @@
     }
   },
   {
+    "type": "snippet_type_parameters",
+    "named": true,
+    "fields": {}
+  },
+  {
     "type": "start_tag",
     "named": true,
     "fields": {},
@@ -967,6 +988,10 @@
       "types": [
         {
           "type": "attribute",
+          "named": true
+        },
+        {
+          "type": "comment",
           "named": true
         },
         {
@@ -1095,6 +1120,10 @@
     "named": false
   },
   {
+    "type": "=>",
+    "named": false
+  },
+  {
     "type": ">",
     "named": false
   },
@@ -1117,6 +1146,10 @@
   {
     "type": "catch",
     "named": false
+  },
+  {
+    "type": "cdata",
+    "named": true
   },
   {
     "type": "comment",
@@ -1161,6 +1194,10 @@
   {
     "type": "key",
     "named": false
+  },
+  {
+    "type": "processing_instruction",
+    "named": true
   },
   {
     "type": "raw_text",

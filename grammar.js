@@ -51,7 +51,25 @@ module.exports = grammar(HTML, {
     element: ($) =>
       choice(seq($.start_tag, repeat($._node), choice($.end_tag, $._implicit_end_tag)), $.self_closing_tag),
 
-    self_closing_tag: ($) => seq("<", alias($._start_tag_name, $.tag_name), repeat($.attribute), "/>"),
+    start_tag: ($) => seq("<", alias($._start_tag_name, $.tag_name), repeat($._attribute), ">"),
+
+    script_start_tag: ($) => seq("<", alias($._script_start_tag_name, $.tag_name), repeat($._attribute), ">"),
+
+    style_start_tag: ($) => seq("<", alias($._style_start_tag_name, $.tag_name), repeat($._attribute), ">"),
+
+    // `<script />` and `<style />` are closed by their `/>`, which HTML does not allow.
+    self_closing_tag: ($) =>
+      seq(
+        "<",
+        alias(choice($._start_tag_name, $._script_start_tag_name, $._style_start_tag_name), $.tag_name),
+        repeat($._attribute),
+        "/>",
+      ),
+
+    // A tag may hold JavaScript comments between its attributes.
+    _attribute: ($) => choice($.attribute, alias($._tag_comment, $.comment)),
+
+    _tag_comment: (_) => token(choice(seq("//", /[^\r\n]*/), seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/"))),
 
     _single_quoted_attribute_value: ($) =>
       repeat1(
@@ -163,11 +181,15 @@ module.exports = grammar(HTML, {
         "{",
         alias($._snippet_start_tag, $.block_start_tag),
         alias(/[a-zA-Z$_][a-zA-Z0-9_]*/, $.snippet_name),
+        optional(alias($._type_parameters, $.snippet_type_parameters)),
         "(",
         optional(alias($.svelte_raw_text_snippet_arguments, $.svelte_raw_text)),
         ")",
         "}",
       ),
+
+    // TypeScript generics, as in `{#snippet row<T extends () => void>(item: T)}`.
+    _type_parameters: ($) => seq("<", repeat(choice(/[^<>=]+/, "=>", "=", $._type_parameters)), ">"),
 
     _snippet_end_tag: (_) => tag("/", "snippet"),
     snippet_end: ($) => seq("{", alias($._snippet_end_tag, $.block_end_tag), "}"),
@@ -196,9 +218,10 @@ module.exports = grammar(HTML, {
     // An unquoted value runs to whitespace, `>` or a brace.
     attribute_value: (_) => /[^<>{}"'=\s][^>{}\s]*/,
 
-    // Text keeps the whitespace around it, as in HTML; an `&` that cannot start a character reference is text.
+    // Text keeps the whitespace around it, as in HTML; an `&` that cannot start a character reference is text. So is
+    // a `}` outside an expression.
     text: (_) =>
-      choice(token(/\s*([^<{}&\s]|&([^A-Za-z#<{}&]|#[^0-9xX<{}&]))([^<{}&]|&([^A-Za-z#<{}&]|#[^0-9xX<{}&]))*/), "&"),
+      choice(token(/\s*([^<{&\s]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))([^<{&]|&([^A-Za-z#<{&]|#[^0-9xX<{&]))*/), "&"),
   },
 });
 

@@ -12,98 +12,141 @@ enum {
     COLON,
 };
 
-static bool scan_javascript_quoted_string(TSLexer *lexer, int32_t delimiter);
+static inline bool is_identifier_char(int32_t c) { return iswalnum(c) || c == '_' || c == '$'; }
 
-// After consuming a forward slash and seeing an asterisk immediately after it,
-// call this function to advance the lexer to the end of the JavaScript block
-// comment.
-static bool scan_javascript_block_comment(TSLexer *lexer) {
-    if (lexer->lookahead != '*') {
-        return false;
-    }
-    advance(lexer);
-    while (lexer->lookahead) {
-        switch (lexer->lookahead) {
-            case '*':
-                advance(lexer);
-                if (lexer->lookahead == '/') {
-                    advance(lexer);
-                    return true;
-                }
-                break;
-            default:
-                advance(lexer);
+// The code read so far, as far as it decides whether a `/` divides or opens a regular expression.
+typedef struct {
+    int32_t last;       // the last character that is neither whitespace nor part of a comment, 0 at the start
+    int32_t before;     // the character right in front of it, whitespace included
+    int32_t previous;   // the character just read
+    char word[8];       // the identifier that ends at `last`
+    unsigned length;
+} Code;
+
+static void code_read(Code *code, int32_t c) {
+    if (!iswspace(c)) {
+        if (is_identifier_char(c)) {
+            if (!is_identifier_char(code->previous)) {
+                code->length = 0;
+            }
+            if (code->length < sizeof(code->word)) {
+                code->word[code->length] = c < 0x80 ? (char)c : '?';
+            }
+            code->length++;
         }
+        code->before = code->previous;
+        code->last = c;
     }
-    return false;
+    code->previous = c;
 }
 
-// After consuming a forward slash and seeing another forward slash immediately
-// after it, call this function to advance the lexer to the end of the
-// JavaScript line comment.
-static bool scan_javascript_line_comment(TSLexer *lexer) {
-    if (lexer->lookahead != '/') {
-        return false;
+static bool regex_may_start(const Code *code) {
+    static const char *const KEYWORDS[] = {"await", "case",   "delete", "in",    "new",  "of",
+                                           "return", "throw", "typeof", "void", "yield"};
+    int32_t c = code->last;
+    if (c == 0) {
+        return true;
     }
-    advance(lexer);
-    while (lexer->lookahead) {
-        switch (lexer->lookahead) {
-            case '\n':
-            case '\r':
-                advance(lexer);
+    if (is_identifier_char(c)) {
+        for (unsigned i = 0; i < sizeof(KEYWORDS) / sizeof(*KEYWORDS); i++) {
+            if (strlen(KEYWORDS[i]) == code->length && strncmp(KEYWORDS[i], code->word, code->length) == 0) {
                 return true;
-            default:
-                advance(lexer);
+            }
         }
-    }
-    return false;
-}
-
-// When you see a single or double quote that starts a string, call this
-// function to scan through until the end of the quoted string.
-static bool scan_javascript_quoted_string(TSLexer *lexer, int32_t delimiter) {
-    if (lexer->lookahead != delimiter) {
         return false;
     }
-    advance(lexer);
-    while (lexer->lookahead) {
-        switch (lexer->lookahead) {
-            case '\\':
-                // Escape character. Advance again.
+    if ((c == '+' || c == '-') && code->before == c) {
+        return false;
+    }
+    // `a! / 2` asserts in TypeScript; `!/x/` negates.
+    if (c == '!' && (is_identifier_char(code->before) || code->before == ')' || code->before == ']')) {
+        return false;
+    }
+    return c < 0x80 && strchr("(,=:[?;{&|+-*%^~!<>", (int)c) != NULL;
+}
+
+// Consumes a regular expression after its opening slash. It cannot span lines.
+static void scan_javascript_regex(TSLexer *lexer) {
+    bool in_class = false;
+    while (!lexer->eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '\r') {
+        int32_t c = lexer->lookahead;
+        advance(lexer);
+        if (c == '\\') {
+            if (lexer->lookahead != '\n' && lexer->lookahead != '\r') {
                 advance(lexer);
-                advance(lexer);
-                break;
-            default:
-                if (lexer->lookahead == delimiter) {
-                    advance(lexer);
-                    return true;
-                }
-                advance(lexer);
+            }
+        } else if (c == '[') {
+            in_class = true;
+        } else if (c == ']') {
+            in_class = false;
+        } else if (c == '/' && !in_class) {
+            return;
         }
     }
-    return false;
+}
+
+// Consumes a block comment from its `*`.
+static void scan_javascript_block_comment(TSLexer *lexer) {
+    advance(lexer);
+    while (!lexer->eof(lexer)) {
+        bool star = lexer->lookahead == '*';
+        advance(lexer);
+        if (star && lexer->lookahead == '/') {
+            advance(lexer);
+            return;
+        }
+    }
+}
+
+// Consumes what a `/`, already read, starts: a comment, a regular expression or nothing more.
+static void scan_javascript_slash(TSLexer *lexer, Code *code) {
+    if (lexer->lookahead == '*') {
+        scan_javascript_block_comment(lexer);
+    } else if (lexer->lookahead == '/') {
+        while (!lexer->eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '\r') {
+            advance(lexer);
+        }
+    } else if (regex_may_start(code)) {
+        scan_javascript_regex(lexer);
+        code_read(code, ')'); // a `/` after it divides
+    } else {
+        code_read(code, '/');
+    }
+}
+
+// Consumes a quoted string from its opening quote. It ends at the line's end if it is not closed.
+static void scan_javascript_quoted_string(TSLexer *lexer) {
+    int32_t delimiter = lexer->lookahead;
+    advance(lexer);
+    while (!lexer->eof(lexer) && lexer->lookahead != '\n' && lexer->lookahead != '\r') {
+        int32_t c = lexer->lookahead;
+        advance(lexer);
+        if (c == '\\') {
+            advance(lexer);
+        } else if (c == delimiter) {
+            return;
+        }
+    }
 }
 
 // Consumes a template string from its opening backtick. Templates nest to any depth, so the open `${` are kept on
 // the heap: recursing overflowed the stack of the host process.
 static void scan_javascript_template_string(TSLexer *lexer) {
-    if (lexer->lookahead != '`') {
-        return;
-    }
     advance(lexer);
 
     // One entry per open `${`: the number of braces open inside it.
     Array(uint32_t) braces = array_new();
     bool in_template = true;
+    Code code = {0};
     while (!lexer->eof(lexer)) {
         int32_t c = lexer->lookahead;
-        if (c == '\\') {
+        if (in_template) {
             advance(lexer);
-            advance(lexer);
-        } else if (in_template) {
-            advance(lexer);
-            if (c == '`') {
+            if (c == '\\') {
+                advance(lexer);
+            } else if (c == '`') {
                 in_template = false;
+                code_read(&code, ')');
                 if (braces.size == 0) {
                     break;
                 }
@@ -111,208 +154,169 @@ static void scan_javascript_template_string(TSLexer *lexer) {
                 advance(lexer);
                 array_push(&braces, 0);
                 in_template = false;
+                code = (Code){0};
             }
         } else if (c == '\'' || c == '"') {
-            scan_javascript_quoted_string(lexer, c);
+            scan_javascript_quoted_string(lexer);
+            code_read(&code, ')');
+        } else if (c == '/') {
+            advance(lexer);
+            scan_javascript_slash(lexer, &code);
         } else {
             advance(lexer);
             if (c == '`') {
                 in_template = true;
-            } else if (c == '{') {
+                continue;
+            }
+            if (c == '{') {
                 (*array_back(&braces))++;
             } else if (c == '}') {
                 if (*array_back(&braces) == 0) {
                     braces.size--;
                     in_template = true;
-                } else {
-                    (*array_back(&braces))--;
+                    continue;
                 }
+                (*array_back(&braces))--;
             }
+            code_read(&code, c);
         }
     }
     array_delete(&braces);
 }
 
-// Like `scan_svelte_raw_text`, but designed to operate inside the parentheses
-// of a `#snippet` definition. Consumes everything until just before the next
-// balanced parenthesis.
-static bool scan_svelte_raw_text_snippet(TSLexer *lexer) {
-    while (iswspace(lexer->lookahead)) {
-        skip(lexer);
+// The names of the blocks that `{/name}` closes; any other `{/` opens a regular expression.
+static bool is_block_end(TSLexer *lexer, Code *code) {
+    static const char *const BLOCKS[] = {"await", "each", "if", "key", "snippet"};
+    while (is_identifier_char(lexer->lookahead)) {
+        code_read(code, lexer->lookahead);
+        advance(lexer);
     }
-    lexer->result_symbol = SVELTE_RAW_TEXT_SNIPPET_ARGUMENTS;
-    uint32_t paren_level = 0;
-    bool advanced_once = false;
-    while (!lexer->eof(lexer)) {
-        switch (lexer->lookahead) {
-            case '/':
-                advance(lexer);
-                if (lexer->lookahead == '*') {
-                    scan_javascript_block_comment(lexer);
-                } else if (lexer->lookahead == '/') {
-                    scan_javascript_line_comment(lexer);
-                }
-                break;
-            case '\\':
-                // Escape mode. Advance again.
-                advance(lexer);
-                break;
-            case '"':
-            case '\'':
-                // A quoted string is starting. Advance past the end of the
-                // closing delimiter.
-                scan_javascript_quoted_string(lexer, lexer->lookahead);
-                break;
-            case '`':
-                // A template string is starting. Advance past the end of the
-                // closing delimiter.
-                scan_javascript_template_string(lexer);
-                break;
-            case ')':
-                if (paren_level == 0) {
-                    lexer->mark_end(lexer);
-                    return advanced_once;
-                }
-                advance(lexer);
-                paren_level--;
-                break;
-            case '(':
-                advance(lexer);
-                paren_level++;
-                break;
-            default:
-                advance(lexer);
-                break;
+    if (lexer->lookahead != '}' && !iswspace(lexer->lookahead)) {
+        return false;
+    }
+    for (unsigned i = 0; i < sizeof(BLOCKS) / sizeof(*BLOCKS); i++) {
+        if (strlen(BLOCKS[i]) == code->length && strncmp(BLOCKS[i], code->word, code->length) == 0) {
+            return true;
         }
-        advanced_once = true;
     }
     return false;
 }
 
-static bool scan_svelte_raw_text(TSLexer *lexer, const bool *valid_symbols) {
+// JavaScript up to what ends it: the `}` of an expression, the `)` of a snippet's parameters, or the `as` of an
+// `{#each}`. Braces, brackets, strings, comments and regular expressions are read so that none inside them ends it.
+// Text left open runs to the end of the file and the closer is reported missing: failing would rescan the rest of the
+// file from every `{`.
+static bool scan_javascript(TSLexer *lexer, const bool *valid_symbols, TSSymbol symbol) {
+    Code code = {0};
+    bool advanced_once = false;
+    uint32_t braces = 0;
+    uint32_t brackets = 0;
+
     while (iswspace(lexer->lookahead)) {
         skip(lexer);
     }
-
-    if ((lexer->lookahead == '@' && valid_symbols[AT]) || (lexer->lookahead == '#' && valid_symbols[HASH]) ||
-        (lexer->lookahead == ':' && valid_symbols[COLON])) {
+    // `{@html`, `{#if` and `{:else}` are not expressions.
+    if (lexer->lookahead == '@' || lexer->lookahead == '#' || lexer->lookahead == ':') {
         return false;
     }
-
-    // The presence of a special Svelte sigil disqualifies this as a raw text
-    // node. This helps us distinguish those nodes from things like `{:else}`.
-    bool has_sigil = lexer->lookahead == '@' || lexer->lookahead == '#' || lexer->lookahead == ':';
-    if (has_sigil) {
-        return false;
-    }
-
-    // Keep track of whether we've advanced even once. If we haven't, then that
-    // implies we've encountered `{}``, which isn't a valid `svelte_raw_text`
-    // node.
-    bool advanced_once = false;
-
-    if (lexer->lookahead == '/' && valid_symbols[SLASH]) {
+    // `{/if}` closes a block; any other `/` here starts a comment or a regular expression.
+    if (lexer->lookahead == '/') {
         advance(lexer);
-        if (lexer->lookahead == '*') {
-            return scan_javascript_block_comment(lexer);
-        }
-        if (lexer->lookahead != '/') { // JavaScript comment
+        advanced_once = true;
+        if (lexer->lookahead == '*' || lexer->lookahead == '/') {
+            scan_javascript_slash(lexer, &code);
+        } else if (!is_block_end(lexer, &code)) {
+            scan_javascript_regex(lexer);
+            code_read(&code, ')');
+        } else if (valid_symbols[SLASH]) {
             return false;
+        }
+    }
+
+    lexer->result_symbol = symbol;
+    while (!lexer->eof(lexer)) {
+        int32_t c = lexer->lookahead;
+        if (symbol == SVELTE_RAW_TEXT_SNIPPET_ARGUMENTS ? c == ')' && brackets == 0 : c == '}' && braces == 0) {
+            lexer->mark_end(lexer);
+            // `{#each items, i}` has no `as`: its whole head is one expression.
+            if (symbol == SVELTE_RAW_TEXT_EACH) {
+                lexer->result_symbol = SVELTE_RAW_TEXT;
+            }
+            return advanced_once;
+        }
+
+        // The `as` of `{#each items as item}`, not the one in `ideas` or in `(x as Item[])`.
+        if (symbol == SVELTE_RAW_TEXT_EACH && c == 'a' && braces == 0 && brackets == 0 && advanced_once &&
+            (iswspace(code.previous) || code.previous == ')' || code.previous == ']' || code.previous == '}')) {
+            lexer->mark_end(lexer);
+            advance(lexer);
+            code_read(&code, 'a');
+            if (lexer->lookahead == 's') {
+                advance(lexer);
+                code_read(&code, 's');
+                if (iswspace(lexer->lookahead) || lexer->lookahead == '{' || lexer->lookahead == '[') {
+                    return true;
+                }
+            }
+            continue;
         }
 
         advanced_once = true;
-    }
-
-    lexer->result_symbol = valid_symbols[SVELTE_RAW_TEXT_EACH] ? SVELTE_RAW_TEXT_EACH : SVELTE_RAW_TEXT;
-
-    uint32_t brace_level = 0;
-
-    // We're searching for a balanced `}`, but along the way we have to
-    // consider characters that might put us into contexts for which braces
-    // have a different meaning. For instance: a brace inside a comment
-    // shouldn't count toward brace balancing, nor should a brace inside of a
-    // string.
-    while (!lexer->eof(lexer)) {
-        switch (lexer->lookahead) {
+        switch (c) {
             case '/':
                 advance(lexer);
-                advanced_once = true;
-                if (lexer->lookahead == '*') {
-                    scan_javascript_block_comment(lexer);
-                } else if (lexer->lookahead == '/') {
-                    scan_javascript_line_comment(lexer);
-                }
-                break;
-            case '\\':
-                // Escape mode. Advance again.
-                advance(lexer);
-                advanced_once = true;
-                break;
+                scan_javascript_slash(lexer, &code);
+                continue;
             case '"':
             case '\'':
-                // A quoted string is starting. Advance past the end of the
-                // closing delimiter.
-                scan_javascript_quoted_string(lexer, lexer->lookahead);
-                advanced_once = true;
-                break;
+                scan_javascript_quoted_string(lexer);
+                code_read(&code, ')');
+                continue;
             case '`':
-                // A template string is starting. Advance past the end of the
-                // closing delimiter.
                 scan_javascript_template_string(lexer);
-                advanced_once = true;
+                code_read(&code, ')');
+                continue;
+            case '\\':
+                advance(lexer);
+                break;
+            case '{':
+                braces++;
                 break;
             case '}':
-                if (brace_level == 0) {
-                    lexer->mark_end(lexer);
-                    return advanced_once;
-                }
-                advance(lexer);
-                brace_level--;
-                advanced_once = true;
+                braces -= braces > 0;
                 break;
-
-            case '{':
-                advance(lexer);
-                brace_level++;
-                advanced_once = true;
+            case '(':
+            case '[':
+                brackets++;
                 break;
-
-            case 'a':
-                if (lexer->result_symbol == SVELTE_RAW_TEXT_EACH) {
-                    lexer->mark_end(lexer);
-                    advance(lexer);
-                    advanced_once = true;
-                    if (lexer->lookahead == 's') {
-                        advance(lexer);
-                        if (iswspace(lexer->lookahead)) {
-                            return advanced_once;
-                        }
-                    }
-                } else {
-                    advance(lexer);
-                    advanced_once = true;
-                }
+            case ')':
+            case ']':
+                brackets -= brackets > 0;
                 break;
-
             default:
-                advance(lexer);
-                advanced_once = true;
                 break;
         }
+        advance(lexer);
+        code_read(&code, c);
     }
 
-    return false;
+    lexer->mark_end(lexer);
+    return advanced_once;
 }
 
 static bool scan_svelte(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
-    bool in_raw_text =
-        valid_symbols[RAW_TEXT] && !valid_symbols[START_TAG_NAME] && !valid_symbols[END_TAG_NAME];
-    if (!in_raw_text) {
+    // In error recovery every token is valid. An expression tried at each position would read to the end of the file.
+    bool is_error_recovery = valid_symbols[START_TAG_NAME] && valid_symbols[RAW_TEXT];
+    bool in_raw_text = valid_symbols[RAW_TEXT] && !valid_symbols[START_TAG_NAME] && !valid_symbols[END_TAG_NAME];
+    if (!is_error_recovery && !in_raw_text) {
         if (valid_symbols[SVELTE_RAW_TEXT_SNIPPET_ARGUMENTS]) {
-            return scan_svelte_raw_text_snippet(lexer);
+            return scan_javascript(lexer, valid_symbols, SVELTE_RAW_TEXT_SNIPPET_ARGUMENTS);
         }
-        if (valid_symbols[SVELTE_RAW_TEXT] || valid_symbols[SVELTE_RAW_TEXT_EACH]) {
-            return scan_svelte_raw_text(lexer, valid_symbols);
+        if (valid_symbols[SVELTE_RAW_TEXT_EACH]) {
+            return scan_javascript(lexer, valid_symbols, SVELTE_RAW_TEXT_EACH);
+        }
+        if (valid_symbols[SVELTE_RAW_TEXT]) {
+            return scan_javascript(lexer, valid_symbols, SVELTE_RAW_TEXT);
         }
     }
     return scan(scanner, lexer, valid_symbols);
