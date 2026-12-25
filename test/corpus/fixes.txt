@@ -245,3 +245,51 @@ A processing instruction left open is text
 
 (document
   (element (start_tag (tag_name)) (text) (text) (text) (end_tag (tag_name))))
+
+==================================
+Unquoted values made of text and expressions
+==================================
+<a href=/posts/{id}/edit title={a}{b} {c}>x</a>
+<img src={base}/a.png />
+---
+
+(document
+  (element
+    (start_tag
+      (tag_name)
+      (attribute
+        (attribute_name)
+        (attribute_value)
+        (expression
+          (svelte_raw_text))
+        (attribute_value))
+      (attribute
+        (attribute_name)
+        (expression
+          (svelte_raw_text))
+        (expression
+          (svelte_raw_text)))
+      (attribute
+        (attribute_name
+          (svelte_raw_text))))
+    (text)
+    (end_tag
+      (tag_name)))
+  (element
+    (self_closing_tag
+      (tag_name)
+      (attribute
+        (attribute_name)
+        (expression
+          (svelte_raw_text))
+        (attribute_value)))))
+
+==================================
+A debug tag with no names
+==================================
+{@debug}
+---
+
+(document
+  (debug_tag
+    (expression_tag)))

@@ -24,6 +24,7 @@ module.exports = grammar(HTML, {
       "#",
       "/",
       ":",
+      $._value_glue,
     ]),
 
   supertypes: ($) => [$._node],
@@ -104,9 +105,18 @@ module.exports = grammar(HTML, {
     attribute: ($) =>
       seq(
         choice(
-          seq($.attribute_name, optional(seq("=", choice($.attribute_value, $.quoted_attribute_value, $.expression)))),
+          seq($.attribute_name, optional(seq("=", choice($.quoted_attribute_value, $._unquoted_value)))),
           alias($.expression, $.attribute_name),
           $.attach_tag,
+        ),
+      ),
+
+    // Text and expressions that touch make one unquoted value, as in `href=/posts/{id}`.
+    _unquoted_value: ($) =>
+      prec.right(
+        seq(
+          choice($.attribute_value, $.expression),
+          repeat(seq($._value_glue, choice($.expression, alias($._glued_value, $.attribute_value)))),
         ),
       ),
 
@@ -200,7 +210,7 @@ module.exports = grammar(HTML, {
 
     expression: ($) => seq("{", $.svelte_raw_text, "}"),
 
-    _tag_value: ($) => seq(/\s+/, $.svelte_raw_text),
+    _tag_value: ($) => seq(token.immediate(/\s+/), $.svelte_raw_text),
 
     _html_tag: (_) => tag("@", "html"),
     html_tag: ($) => seq("{", alias($._html_tag, $.expression_tag), $._tag_value, "}"),
@@ -209,7 +219,8 @@ module.exports = grammar(HTML, {
     const_tag: ($) => seq("{", alias($._const_tag, $.expression_tag), $._tag_value, "}"),
 
     _debug_tag: (_) => tag("@", "debug"),
-    debug_tag: ($) => seq("{", alias($._debug_tag, $.expression_tag), $._tag_value, "}"),
+    // `{@debug}` alone stops on any change of state.
+    debug_tag: ($) => seq("{", alias($._debug_tag, $.expression_tag), optional($._tag_value), "}"),
 
     _render_tag: (_) => tag("@", "render"),
     render_tag: ($) => seq("{", alias($._render_tag, $.expression_tag), $._tag_value, "}"),
@@ -218,6 +229,8 @@ module.exports = grammar(HTML, {
     attach_tag: ($) => seq("{", alias($._attach_tag, $.expression_tag), $._tag_value, "}"),
 
     attribute_name: (_) => /[^<>{}"'/=\s]+/,
+
+    _glued_value: (_) => /[^<>{}"'=\s][^>{}\s]*/,
 
     // An unquoted value runs to whitespace, `>` or a brace.
     attribute_value: (_) => /[^<>{}"'=\s][^>{}\s]*/,

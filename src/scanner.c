@@ -10,6 +10,7 @@ enum {
     HASH,
     SLASH,
     COLON,
+    VALUE_GLUE,
 };
 
 static inline bool is_identifier_char(int32_t c) { return iswalnum(c) || c == '_' || c == '$'; }
@@ -309,34 +310,6 @@ static bool scan_javascript(TSLexer *lexer, TSSymbol symbol) {
     return advanced_once;
 }
 
-// The elements whose end tag HTML lets a page leave out.
-static bool end_tag_is_optional(const Tag *tag) {
-    switch (tag->type) {
-        case BODY:
-        case COLGROUP:
-        case DD:
-        case DT:
-        case HEAD:
-        case HTML:
-        case LI:
-        case OPTGROUP:
-        case OPTION:
-        case P:
-        case RB:
-        case RP:
-        case RT:
-        case TBODY:
-        case TD:
-        case TFOOT:
-        case TH:
-        case THEAD:
-        case TR:
-            return true;
-        default:
-            return false;
-    }
-}
-
 // Whether `{`, the lookahead, goes on with or closes a block: `{:else}`, `{/if}`.
 static bool scan_block_delimiter(TSLexer *lexer) {
     advance(lexer);
@@ -369,9 +342,32 @@ static bool scan_svelte(Scanner *scanner, TSLexer *lexer, const bool *valid_symb
             return scan_javascript(lexer, SVELTE_RAW_TEXT);
         }
     }
+    // Empty, where an unquoted value goes on with no whitespace.
+    if (!is_error_recovery && valid_symbols[VALUE_GLUE]) {
+        int32_t c = lexer->lookahead;
+        if (c == '/') {
+            lexer->mark_end(lexer);
+            advance(lexer);
+            if (lexer->lookahead != '>') {
+                lexer->result_symbol = VALUE_GLUE;
+                return true;
+            }
+            advance(lexer);
+            lexer->mark_end(lexer);
+            pop_tag(scanner);
+            lexer->result_symbol = SELF_CLOSING_TAG_DELIMITER;
+            return true;
+        }
+        if (!lexer->eof(lexer) && !iswspace(c) && c != '>' && c != '<' && c != '"' && c != '\'' && c != '=' &&
+            c != '}') {
+            lexer->mark_end(lexer);
+            lexer->result_symbol = VALUE_GLUE;
+            return true;
+        }
+    }
     // An element opened inside a block ends with it, where HTML lets its end tag be left out.
     if (!is_error_recovery && !in_raw_text && valid_symbols[IMPLICIT_END_TAG] && scanner->tags.size > 0 &&
-        end_tag_is_optional(array_back(&scanner->tags))) {
+        tag_has_optional_end(array_back(&scanner->tags))) {
         while (iswspace(lexer->lookahead)) {
             skip(lexer);
         }
