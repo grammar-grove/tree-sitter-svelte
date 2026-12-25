@@ -1,4 +1,5 @@
 #define HTML_CASE_SENSITIVE_TAGS
+#define HTML_CUSTOM_START_TAG
 #define HTML_NO_ENTRY_POINTS
 #include "html/scanner.c"
 
@@ -327,6 +328,97 @@ static bool scan_block_delimiter(TSLexer *lexer) {
     return is_block_end(lexer, &code);
 }
 
+// Consumes `textarea` and reports whether the tag name ends right after it.
+static bool scan_textarea_name(TSLexer *lexer) {
+    for (const char *c = "textarea"; *c; c++) {
+        if (lexer->lookahead != *c) {
+            return false;
+        }
+        advance(lexer);
+    }
+    return lexer->eof(lexer) || iswspace(lexer->lookahead) || lexer->lookahead == '/' || lexer->lookahead == '>';
+}
+
+// Whether `</textarea` follows before another `<textarea`. Without it the element is read as markup, which lets an
+// ancestor's end tag close it; stopping at the next one keeps many unclosed ones from taking quadratic time.
+static bool has_textarea_end(TSLexer *lexer) {
+    while (!lexer->eof(lexer)) {
+        if (lexer->lookahead != '<') {
+            advance(lexer);
+            continue;
+        }
+        advance(lexer);
+        bool closing = lexer->lookahead == '/';
+        if (closing) {
+            advance(lexer);
+        }
+        if (scan_textarea_name(lexer)) {
+            return closing;
+        }
+    }
+    return false;
+}
+
+// Svelte reads the content of a `<textarea>` as text and `{…}`, where a `<` starts no element.
+static TSSymbol html_start_tag_symbol(const Tag *tag, TSLexer *lexer, const bool *valid_symbols) {
+    switch (tag->type) {
+        case SCRIPT:
+            return SCRIPT_START_TAG_NAME;
+        case STYLE:
+            return STYLE_START_TAG_NAME;
+        case TEXTAREA:
+            return valid_symbols[RCDATA_START_TAG_NAME] && has_textarea_end(lexer) ? RCDATA_START_TAG_NAME
+                                                                                    : START_TAG_NAME;
+        default:
+            return START_TAG_NAME;
+    }
+}
+
+// One run of text in a `<textarea>`, up to `{`, a character reference or the end tag.
+static bool scan_textarea_text(TSLexer *lexer) {
+    bool has_text = false;
+
+    lexer->result_symbol = RCDATA_TEXT;
+    while (!lexer->eof(lexer) && lexer->lookahead != '{') {
+        if (lexer->lookahead == '<') {
+            lexer->mark_end(lexer);
+            advance(lexer);
+            if (lexer->lookahead == '/') {
+                advance(lexer);
+                if (scan_textarea_name(lexer)) {
+                    return has_text;
+                }
+            }
+            has_text = true;
+        } else if (lexer->lookahead == '&') {
+            lexer->mark_end(lexer);
+            advance(lexer);
+            if (iswalpha(lexer->lookahead)) {
+                return has_text;
+            }
+            if (lexer->lookahead == '#') {
+                advance(lexer);
+                if (iswdigit(lexer->lookahead)) {
+                    return has_text;
+                }
+                if (lexer->lookahead == 'x' || lexer->lookahead == 'X') {
+                    advance(lexer);
+                    if (iswxdigit(lexer->lookahead)) {
+                        return has_text;
+                    }
+                }
+            }
+            has_text = true;
+        } else {
+            has_text = has_text || !iswspace(lexer->lookahead);
+            advance(lexer);
+        }
+    }
+
+    lexer->mark_end(lexer);
+    return has_text;
+}
+
 static bool scan_svelte(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
     // In error recovery every token is valid. An expression tried at each position would read to the end of the file.
     bool is_error_recovery = valid_symbols[START_TAG_NAME] && valid_symbols[RAW_TEXT];
@@ -341,6 +433,9 @@ static bool scan_svelte(Scanner *scanner, TSLexer *lexer, const bool *valid_symb
         if (valid_symbols[SVELTE_RAW_TEXT]) {
             return scan_javascript(lexer, SVELTE_RAW_TEXT);
         }
+    }
+    if (!is_error_recovery && valid_symbols[RCDATA_TEXT] && !valid_symbols[START_TAG_NAME]) {
+        return scan_textarea_text(lexer);
     }
     // Empty, where an unquoted value goes on with no whitespace.
     if (!is_error_recovery && valid_symbols[VALUE_GLUE]) {

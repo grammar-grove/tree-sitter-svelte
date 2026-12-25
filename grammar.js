@@ -48,9 +48,32 @@ module.exports = grammar(HTML, {
         $.render_tag,
       ),
 
-    // As in HTML, without its text-only `<title>` and `<textarea>`: they may hold expressions.
+    // `<title>` may hold elements to the parser, so only `<textarea>` is text.
     element: ($) =>
-      choice(seq($.start_tag, repeat($._node), choice($.end_tag, $._implicit_end_tag)), $.self_closing_tag),
+      choice(
+        seq($.start_tag, repeat($._node), choice($.end_tag, $._implicit_end_tag)),
+        seq(alias($.rcdata_start_tag, $.start_tag), repeat($._textarea_node), $.end_tag),
+        $.self_closing_tag,
+      ),
+
+    // Text, character references and `{…}`. Blocks and tags are accepted too.
+    _textarea_node: ($) =>
+      choice(
+        alias($._rcdata_text, $.text),
+        $.entity,
+        $.expression,
+        $.if_statement,
+        $.each_statement,
+        $.await_statement,
+        $.key_statement,
+        $.snippet_statement,
+        $.html_tag,
+        $.const_tag,
+        $.debug_tag,
+        $.render_tag,
+      ),
+
+    rcdata_start_tag: ($) => seq("<", alias($._rcdata_start_tag_name, $.tag_name), repeat($._attribute), ">"),
 
     start_tag: ($) => seq("<", alias($._start_tag_name, $.tag_name), repeat($._attribute), ">"),
 
@@ -62,7 +85,10 @@ module.exports = grammar(HTML, {
     self_closing_tag: ($) =>
       seq(
         "<",
-        alias(choice($._start_tag_name, $._script_start_tag_name, $._style_start_tag_name), $.tag_name),
+        alias(
+          choice($._start_tag_name, $._rcdata_start_tag_name, $._script_start_tag_name, $._style_start_tag_name),
+          $.tag_name,
+        ),
         repeat($._attribute),
         "/>",
       ),

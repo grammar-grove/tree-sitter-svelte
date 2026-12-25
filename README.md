@@ -18,8 +18,7 @@ pins it by commit. Versions are GitHub tags and releases; it is not published to
 
 ## Known limitations
 
-- The content of `<textarea>` is parsed as markup, so that its expressions are read: a `<` and a letter there start
-  an element, where Svelte reads text.
+- A `<textarea>` with no `</textarea>` after it is read as markup, where Svelte reports an error.
 - Expressions are left as `svelte_raw_text` for a JavaScript or TypeScript injection.
 - `grammar/html.js` and `src/html/` are vendored from
   [tree-sitter-html](https://github.com/grammar-grove/tree-sitter-html): change them there.
